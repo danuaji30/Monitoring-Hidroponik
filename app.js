@@ -630,7 +630,7 @@ async function fetchLatestFromSheets() {
 
 fetchLatestFromSheets();
 // Diubah dari 6000ms ke 8000ms agar stabil, mencegah rate-limit GAS, dan menjaga performa ringan
-setInterval(fetchLatestFromSheets, 8000);
+setInterval(fetchLatestFromSheets, 4000);
 
 // ==============================================================
 // 8. PEMBARUAN TAMPILAN KARTU & STATUS SAKELAR
