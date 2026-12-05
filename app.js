@@ -717,7 +717,7 @@ function updateCirculationUI(isOn) {
 
   if (toggleEl && toggleEl.checked !== isOn) toggleEl.checked = isOn;
   if (dotEl) dotEl.className = isOn ? "dot on-cyan" : "dot";
-  if (txtEl) txtEl.innerText = isOn ? "Mengalir (Aktif)" : "Mati";
+  if (txtEl) txtEl.innerText = isOn ? "Menyala" : "Mati";
   if (cardEl) cardEl.classList.toggle('active-circulation', isOn);
 }
 
