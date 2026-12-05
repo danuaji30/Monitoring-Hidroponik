@@ -16,7 +16,7 @@
     <!-- HEADER -->
     <header class="header">
       <div class="logo-area">
-        <h1>🌱 HydroSmart</h1>
+        <h1>🌱 HydroSmart <span>Pakcoy Pro</span></h1>
         <div class="realtime-clock">
           <span id="rt-date">KAMIS, 6 NOVEMBER 2026</span> • <span id="rt-time">09:00:00</span>
         </div>
@@ -64,7 +64,7 @@
       </div>
     </section>
 
-    <!-- GRAFIK CHART.JS DENGAN FITUR MODE & DATE PICKER -->
+    <!-- GRAFIK CHART.JS -->
     <section class="bubble-card chart-section">
       <div class="chart-header">
         <div class="chart-mode-group">
@@ -72,49 +72,31 @@
           <button id="btn-mode-history" class="btn-mode">📊 Rata-rata/Jam</button>
         </div>
 
-        <!-- Filter Hari (Mode Hari Ini / Tanggal Tertentu) -->
+        <!-- Filter Hari -->
         <div class="date-picker-wrapper" id="wrapper-date-filter">
           <label for="input-date-filter" class="date-label">Pilih Hari:</label>
           <input type="date" id="input-date-filter" class="date-input">
           <button id="btn-quick-today" class="btn-quick-today" type="button" title="Kembali ke hari ini">Hari Ini</button>
         </div>
 
-        <!-- Filter Bulan (Mode Rata-rata/Jam) -->
+        <!-- Filter Bulan -->
         <div class="date-picker-wrapper" id="wrapper-month-filter" style="display: none;">
-          <label class="date-label">Pilih Periode:</label>
-          
-          <!-- Pilihan Bulan -->
+          <label class="date-label">Periode:</label>
           <select id="select-month" class="date-input select-picker">
-            <option value="01">Januari</option>
-            <option value="02">Februari</option>
-            <option value="03">Maret</option>
-            <option value="04">April</option>
-            <option value="05">Mei</option>
-            <option value="06">Juni</option>
-            <option value="07">Juli</option>
-            <option value="08">Agustus</option>
-            <option value="09">September</option>
-            <option value="10">Oktober</option>
-            <option value="11">November</option>
-            <option value="12">Desember</option>
+            <option value="01">Januari</option><option value="02">Februari</option><option value="03">Maret</option>
+            <option value="04">April</option><option value="05">Mei</option><option value="06">Juni</option>
+            <option value="07">Juli</option><option value="08">Agustus</option><option value="09">September</option>
+            <option value="10">Oktober</option><option value="11">November</option><option value="12">Desember</option>
           </select>
-
-          <!-- Pilihan Tahun -->
           <select id="select-year" class="date-input select-picker">
-            <option value="2025">2026</option>
-            <option value="2026">2027</option>
-            <option value="2027">2028</option>
-            <option value="2027">2029</option>
+            <option value="2025">2025</option><option value="2026">2026</option><option value="2027">2027</option>
           </select>
-
-          <!-- Tombol Pintas Bulan Ini -->
-          <button id="btn-quick-month" class="btn-quick-today" type="button" title="Kembali ke bulan ini">Bulan Ini</button>
-
-          <!-- Input tersembunyi untuk menjaga kompatibilitas fungsi lain -->
+          <button id="btn-quick-month" class="btn-quick-today" type="button">Bulan Ini</button>
           <input type="hidden" id="input-month-filter">
         </div>
+
         <div class="chart-btn-group">
-          <button id="btn-reset-zoom" class="btn-sm" title="Kembalikan posisi grafik">↺ Reset Geser</button>
+          <button id="btn-reset-zoom" class="btn-sm" title="Kembalikan posisi grafik">↺ Reset Zoom</button>
           <button id="btn-download" class="btn-sm">📥 Unduh CSV</button>
           <button id="btn-reset-cache" class="btn-sm btn-danger">🗑️ Reset Cache</button>
         </div>
@@ -125,7 +107,7 @@
     </section>
 
     <!-- KONTROL MODE & POMPA RELAY -->
-    <section class="control-section">
+    <section>
       <div class="section-title">
         <h3>⚙️ Status Pompa & Otomasi</h3>
         <div class="mode-switch">
@@ -139,19 +121,19 @@
         </div>
       </div>
 
-      <div class="grid-4">
+      <div class="grid-4" style="margin-top: 14px;">
         <!-- POMPA A -->
         <div class="bubble-card relay-card" id="card-a">
           <div class="relay-head">
             <span class="pump-icon">💧</span>
-            <h4>Pompa Nutrisi A</h4>
+            <h4>Nutrisi A</h4>
             <span class="dot" id="dot-a"></span>
           </div>
           <div class="relay-body">
             <div class="relay-status-pill" id="pill-a">
               <span class="status-txt" id="status-txt-a">Mati</span>
             </div>
-            <div class="switch-container admin-only locked" title="Kontrol Pompa Nutrisi A (Khusus Admin)">
+            <div class="switch-container admin-only locked" title="Kontrol Pompa Nutrisi A">
               <label class="switch">
                 <input type="checkbox" id="toggle-a" disabled>
                 <span class="slider round"></span>
@@ -164,14 +146,14 @@
         <div class="bubble-card relay-card" id="card-b">
           <div class="relay-head">
             <span class="pump-icon">🌱</span>
-            <h4>Pompa Nutrisi B</h4>
+            <h4>Nutrisi B</h4>
             <span class="dot" id="dot-b"></span>
           </div>
           <div class="relay-body">
             <div class="relay-status-pill" id="pill-b">
               <span class="status-txt" id="status-txt-b">Mati</span>
             </div>
-            <div class="switch-container admin-only locked" title="Kontrol Pompa Nutrisi B (Khusus Admin)">
+            <div class="switch-container admin-only locked" title="Kontrol Pompa Nutrisi B">
               <label class="switch">
                 <input type="checkbox" id="toggle-b" disabled>
                 <span class="slider round"></span>
@@ -191,7 +173,7 @@
             <div class="relay-status-pill" id="pill-ph">
               <span class="status-txt" id="status-txt-ph">Mati</span>
             </div>
-            <div class="switch-container admin-only locked" title="Kontrol Penstabil pH (Khusus Admin)">
+            <div class="switch-container admin-only locked" title="Kontrol Penstabil pH">
               <label class="switch">
                 <input type="checkbox" id="toggle-ph" disabled>
                 <span class="slider round"></span>
@@ -204,14 +186,14 @@
         <div class="bubble-card relay-card circulation-card" id="card-circ">
           <div class="relay-head">
             <span class="pump-icon">🔄</span>
-            <h4>Pompa Sirkulasi</h4>
+            <h4>Sirkulasi</h4>
             <span class="dot" id="dot-circ"></span>
           </div>
           <div class="relay-body">
             <div class="relay-status-pill" id="pill-circ">
               <span class="status-txt" id="status-txt-circ">Mati</span>
             </div>
-            <div class="switch-container admin-only locked" title="Kontrol Pompa Sirkulasi (Khusus Admin)">
+            <div class="switch-container admin-only locked" title="Kontrol Pompa Sirkulasi">
               <label class="switch">
                 <input type="checkbox" id="toggle-circ" disabled>
                 <span class="slider round"></span>
@@ -225,7 +207,7 @@
     <!-- PENGATURAN TARGET (ADMIN ONLY) -->
     <section class="bubble-card admin-only locked target-config-section">
       <h3>🎯 Konfigurasi Batas Target Nutrisi Pakcoy</h3>
-      <div class="grid-3 inputs-grid">
+      <div class="inputs-grid">
         <div class="input-group">
           <label>Target PPM (Min / Max)</label>
           <div class="row-inputs">
