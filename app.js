@@ -1,39 +1,203 @@
 // ==============================================================
-// 1. KONFIGURASI WEB APP GOOGLE APPS SCRIPT & KREDENSIAL
+// 1. KONFIGURASI WEB APP GOOGLE APPS SCRIPT & KEAMANAN AUTH
 // ==============================================================
 const GAS_URL = "https://script.google.com/macros/s/AKfycbycOnRCQqVl65n79biPf16Q5UyLYrsL3NA8q0HJ1id08539OoLeZnmuwW8EGrXqgjQz/exec";
-const ADMIN_PASSWORD_BENAR = "sibibikinpusing";
+const AUTH_SALT = "hydro-pakcoy-v2:";
+const ADMIN_PASSWORD_HASH = "61bd74ec390c6f7d85320d99986d064b76148f564fb66bef9b1e106506a9d7e5";
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCKOUT_MS = 30000;
+
+let sessionAuthKey = sessionStorage.getItem('hydroAdminKey') || "";
+let failedAttempts = 0;
+let lockoutUntil = 0;
 
 // Penampung data ekspor CSV & penanggalan dinamis (WIB / Asia/Jakarta)
 let activeExportData = [];
-const todayString = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }); // Format: YYYY-MM-DD
-const currentMonthString = todayString.substring(0, 7); // Format: YYYY-MM
+const todayString = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }); // YYYY-MM-DD
+const currentMonthString = todayString.substring(0, 7); // YYYY-MM
 let currentExportDate = todayString;
 
-// Penyimpanan nilai sensor terakhir untuk evaluasi instan saat batas diubah
+// Penyimpanan nilai sensor terakhir & sebelumnya untuk evaluasi instan + tren
 let lastSuhu = null;
 let lastPh = null;
 let lastEc = null;
+let prevSuhu = null;
+let prevPh = null;
+let prevEc = null;
 let lastStatusDiag = "NORMAL";
 
-// Helper validasi status aktif pompa (kebal tipe boolean true/false, string "ON"/"true"/"1", maupun integer 1)
 function isPumpActive(val) {
   return val === true || val === "true" || val === "ON" || val === 1 || val === "1";
 }
 
+// Hash SHA-256 (Web Crypto API di HTTPS/localhost, dengan fallback murni JS untuk file://)
+async function sha256Hex(message) {
+  if (window.crypto && window.crypto.subtle) {
+    const data = new TextEncoder().encode(message);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(hashBuffer))
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return sha256Fallback(message);
+}
+
+function sha256Fallback(ascii) {
+  const rightRotate = (value, amount) => (value >>> amount) | (value << (32 - amount));
+  const maxWord = Math.pow(2, 32);
+  let result = '';
+  const words = [];
+  const asciiBitLength = ascii.length * 8;
+  const hash = [];
+  const k = [];
+  let primeCounter = 0;
+  const isComposite = {};
+
+  for (let candidate = 2; primeCounter < 64; candidate++) {
+    if (!isComposite[candidate]) {
+      for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+      hash[primeCounter] = (Math.pow(candidate, 0.5) * maxWord) | 0;
+      k[primeCounter++] = (Math.pow(candidate, 1 / 3) * maxWord) | 0;
+    }
+  }
+
+  ascii += '\x80';
+  while ((ascii.length % 64) - 56) ascii += '\x00';
+  for (let i = 0; i < ascii.length; i++) {
+    const j = ascii.charCodeAt(i);
+    words[i >> 2] |= j << (((3 - i) % 4) * 8);
+  }
+  words[words.length] = (asciiBitLength / maxWord) | 0;
+  words[words.length] = asciiBitLength;
+
+  for (let j = 0; j < words.length;) {
+    const w = words.slice(j, (j += 16));
+    const oldHash = hash.slice(0);
+    for (let i = 0; i < 64; i++) {
+      const w15 = w[i - 15], w2 = w[i - 2];
+      const a = hash[0], e = hash[4];
+      const temp1 = hash[7]
+        + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25))
+        + ((e & hash[5]) ^ (~e & hash[6]))
+        + k[i]
+        + (w[i] = (i < 16) ? w[i] : (
+          w[i - 16]
+          + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3))
+          + w[i - 7]
+          + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))
+        ) | 0);
+      const temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22))
+        + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+      hash[7] = hash[6]; hash[6] = hash[5]; hash[5] = hash[4];
+      hash[4] = (hash[3] + temp1) | 0;
+      hash[3] = hash[2]; hash[2] = hash[1]; hash[1] = hash[0];
+      hash[0] = (temp1 + temp2) | 0;
+    }
+    for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+  }
+  for (let i = 0; i < 8; i++) {
+    for (let j = 3; j + 1; j--) {
+      const b = (hash[i] >> (j * 8)) & 255;
+      result += ((b < 16) ? '0' : '') + b.toString(16);
+    }
+  }
+  return result;
+}
+
 // ==============================================================
-// 2. JAM REAL-TIME & PENGATUR TEMA (DARK / LIGHT)
+// 2. NOTIFIKASI TOAST & DIALOG KONFIRMASI NON-BLOCKING
+// ==============================================================
+const toastRegion = document.getElementById('toast-region');
+const modalConfirm = document.getElementById('modal-confirm');
+const confirmTitle = document.getElementById('modal-confirm-title');
+const confirmDesc = document.getElementById('modal-confirm-desc');
+
+function showToast(message, type = 'success', duration = 3500) {
+  if (!toastRegion) return;
+  const item = document.createElement('div');
+  item.className = `toast-item ${type === 'warn' ? 'warn' : type === 'danger' ? 'danger' : ''}`;
+
+  const textSpan = document.createElement('span');
+  textSpan.textContent = message;
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'toast-close';
+  closeBtn.setAttribute('aria-label', 'Tutup notifikasi');
+  closeBtn.textContent = '✕';
+
+  item.append(textSpan, closeBtn);
+  toastRegion.appendChild(item);
+
+  requestAnimationFrame(() => item.classList.add('visible'));
+
+  let timerId = null;
+  const dismiss = () => {
+    clearTimeout(timerId);
+    item.classList.remove('visible');
+    setTimeout(() => item.remove(), 220);
+  };
+
+  closeBtn.addEventListener('click', dismiss);
+  if (duration > 0) {
+    timerId = setTimeout(dismiss, duration);
+    item.addEventListener('mouseenter', () => clearTimeout(timerId));
+    item.addEventListener('mouseleave', () => {
+      timerId = setTimeout(dismiss, 1800);
+    });
+  }
+}
+
+function showConfirmDialog(title, description) {
+  if (!modalConfirm || typeof modalConfirm.showModal !== 'function') {
+    return Promise.resolve(window.confirm(description));
+  }
+  if (confirmTitle) confirmTitle.textContent = title;
+  if (confirmDesc) confirmDesc.textContent = description;
+
+  return new Promise((resolve) => {
+    const onClose = () => {
+      const confirmed = modalConfirm.returnValue === 'confirm';
+      modalConfirm.returnValue = '';
+      modalConfirm.removeEventListener('close', onClose);
+      resolve(confirmed);
+    };
+    modalConfirm.addEventListener('close', onClose);
+    modalConfirm.showModal();
+  });
+}
+
+// ==============================================================
+// 3. JAM REAL-TIME & PENGATUR TEMA (PERSISTEN)
 // ==============================================================
 const htmlEl = document.documentElement;
 const btnTheme = document.getElementById('btn-theme');
 
+function applyTheme(theme) {
+  htmlEl.setAttribute('data-theme', theme);
+  if (btnTheme) btnTheme.textContent = theme === 'dark' ? '🌙' : '☀️';
+  localStorage.setItem('hydroTheme', theme);
+}
+
+const savedTheme = localStorage.getItem('hydroTheme');
+if (savedTheme === 'light' || savedTheme === 'dark') {
+  applyTheme(savedTheme);
+}
+
 if (btnTheme) {
   btnTheme.addEventListener('click', () => {
     const isDark = htmlEl.getAttribute('data-theme') === 'dark';
-    htmlEl.setAttribute('data-theme', isDark ? 'light' : 'dark');
-    btnTheme.innerText = isDark ? '🌙' : '☀️';
+    applyTheme(isDark ? 'light' : 'dark');
   });
 }
+
+const dateFormatter = new Intl.DateTimeFormat('id-ID', {
+  weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta'
+});
+const timeFormatter = new Intl.DateTimeFormat('id-ID', {
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'Asia/Jakarta'
+});
+let lastRenderedDate = '';
 
 function updateClock() {
   const elDate = document.getElementById('rt-date');
@@ -41,23 +205,27 @@ function updateClock() {
   if (!elDate || !elTime) return;
 
   const now = new Date();
-  const opsiTgl = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' };
-  const opsiJam = { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' };
-  elDate.innerText = now.toLocaleDateString('id-ID', opsiTgl).toUpperCase();
-  elTime.innerText = now.toLocaleTimeString('id-ID', opsiJam);
+  const formattedDate = dateFormatter.format(now).toUpperCase();
+  if (formattedDate !== lastRenderedDate) {
+    elDate.textContent = formattedDate;
+    lastRenderedDate = formattedDate;
+  }
+  elTime.textContent = timeFormatter.format(now);
 }
 setInterval(updateClock, 1000);
 updateClock();
 
 // ==============================================================
-// 3. SISTEM AUTH ADMIN & KONTROL MANUAL (OPTIMISTIC UI)
+// 4. SISTEM AUTH ADMIN & KONTROL MANUAL (OPTIMISTIC UI)
 // ==============================================================
 let isAdmin = false;
 const btnAuth = document.getElementById('btn-auth');
 const modalLogin = document.getElementById('modal-login');
 const btnLoginCancel = document.getElementById('btn-login-cancel');
 const btnLoginSubmit = document.getElementById('btn-login-submit');
+const btnTogglePass = document.getElementById('btn-toggle-pass');
 const loginError = document.getElementById('login-error');
+const inputPass = document.getElementById('login-pass');
 const adminElements = document.querySelectorAll('.admin-only');
 
 const toggleMode = document.getElementById('toggle-mode');
@@ -77,105 +245,183 @@ function updateDosingInputsState() {
 
 function setAdminMode(status) {
   isAdmin = status;
-  adminElements.forEach(el => {
-    if (status) el.classList.remove('locked');
-    else el.classList.add('locked');
-  });
+  adminElements.forEach(el => el.classList.toggle('locked', !status));
 
   if (toggleMode) toggleMode.disabled = !status;
   updateDosingInputsState();
 
   if (btnAuth) {
     if (status) {
-      btnAuth.innerHTML = '✅ Logout Admin';
+      btnAuth.textContent = '✅ Logout Admin';
       btnAuth.classList.add('logged-in');
       sessionStorage.setItem('hydroAdminLoggedIn', 'true');
     } else {
-      btnAuth.innerHTML = '🔑 Login Admin';
+      btnAuth.textContent = '🔑 Login Admin';
       btnAuth.classList.remove('logged-in');
       sessionStorage.removeItem('hydroAdminLoggedIn');
+      sessionStorage.removeItem('hydroAdminKey');
+      sessionAuthKey = '';
     }
   }
 }
 
+function openLoginModal() {
+  if (!modalLogin) return;
+  if (loginError) loginError.style.display = 'none';
+  if (inputPass) {
+    inputPass.value = '';
+    inputPass.type = 'password';
+  }
+  if (btnTogglePass) btnTogglePass.textContent = '👁️';
+  if (typeof modalLogin.showModal === 'function') {
+    modalLogin.showModal();
+  } else {
+    modalLogin.setAttribute('open', '');
+  }
+  if (inputPass) inputPass.focus();
+}
+
+function closeLoginModal() {
+  if (!modalLogin) return;
+  if (typeof modalLogin.close === 'function' && modalLogin.open) {
+    modalLogin.close();
+  } else {
+    modalLogin.removeAttribute('open');
+  }
+}
+
 // Cek sesi login saat halaman dimuat
-if (sessionStorage.getItem('hydroAdminLoggedIn') === 'true') {
+if (sessionStorage.getItem('hydroAdminLoggedIn') === 'true' && sessionAuthKey) {
   setAdminMode(true);
 }
 
 if (btnAuth) {
-  btnAuth.addEventListener('click', () => {
+  btnAuth.addEventListener('click', async () => {
     if (isAdmin) {
-      if (confirm("Logout dari mode Admin?")) setAdminMode(false);
-    } else if (modalLogin) {
-      modalLogin.classList.add('show');
-      if (loginError) loginError.style.display = 'none';
-      const passIn = document.getElementById('login-pass');
-      if (passIn) { passIn.value = ''; passIn.focus(); }
+      const ok = await showConfirmDialog('Logout Admin', 'Keluar dari mode Admin? Kontrol pompa dan target akan dikunci kembali.');
+      if (ok) {
+        setAdminMode(false);
+        showToast('Berhasil logout dari mode Admin.', 'warn');
+      }
+    } else {
+      openLoginModal();
     }
   });
 }
 
 document.querySelectorAll('.admin-only').forEach(ctrl => {
   ctrl.addEventListener('click', (e) => {
-    if (!isAdmin && modalLogin) {
+    if (!isAdmin) {
       e.stopPropagation();
-      modalLogin.classList.add('show');
-      if (loginError) loginError.style.display = 'none';
-      const passIn = document.getElementById('login-pass');
-      if (passIn) { passIn.value = ''; passIn.focus(); }
+      openLoginModal();
     }
   });
 });
 
-if (btnLoginCancel && modalLogin) {
-  btnLoginCancel.addEventListener('click', () => modalLogin.classList.remove('show'));
-}
+// Beri info jika admin klik kartu pompa dosing saat masih mode Otomasi
+['card-a', 'card-b', 'card-ph'].forEach(id => {
+  const card = document.getElementById(id);
+  if (!card) return;
+  card.addEventListener('click', (e) => {
+    if (isAdmin && toggleMode && toggleMode.checked && e.target.closest('.switch')) {
+      showToast('Matikan Otomasi Dosing terlebih dahulu untuk kontrol pompa manual.', 'warn');
+    }
+  });
+});
 
-if (modalLogin) {
-  modalLogin.addEventListener('click', (e) => {
-    if (e.target === modalLogin) modalLogin.classList.remove('show');
+if (btnTogglePass && inputPass) {
+  btnTogglePass.addEventListener('click', () => {
+    const isHidden = inputPass.type === 'password';
+    inputPass.type = isHidden ? 'text' : 'password';
+    btnTogglePass.textContent = isHidden ? '🙈' : '👁️';
+    inputPass.focus();
   });
 }
 
+if (btnLoginCancel) {
+  btnLoginCancel.addEventListener('click', closeLoginModal);
+}
+
 if (btnLoginSubmit) {
-  btnLoginSubmit.addEventListener('click', () => {
-    const passInput = document.getElementById('login-pass');
-    if (passInput && passInput.value === ADMIN_PASSWORD_BENAR) {
+  btnLoginSubmit.addEventListener('click', async () => {
+    const now = Date.now();
+    if (now < lockoutUntil) {
+      const sisa = Math.ceil((lockoutUntil - now) / 1000);
+      if (loginError) {
+        loginError.textContent = `Terlalu banyak percobaan. Coba lagi dalam ${sisa} detik.`;
+        loginError.style.display = 'block';
+      }
+      return;
+    }
+
+    const rawPass = inputPass ? inputPass.value : '';
+    if (!rawPass) {
+      if (loginError) {
+        loginError.textContent = 'Masukkan kata sandi terlebih dahulu.';
+        loginError.style.display = 'block';
+      }
+      return;
+    }
+
+    const digest = await sha256Hex(AUTH_SALT + rawPass);
+    if (digest === ADMIN_PASSWORD_HASH) {
+      failedAttempts = 0;
+      lockoutUntil = 0;
+      sessionAuthKey = rawPass;
+      sessionStorage.setItem('hydroAdminKey', rawPass);
       setAdminMode(true);
-      if (modalLogin) modalLogin.classList.remove('show');
-    } else if (loginError) {
-      loginError.style.display = 'block';
+      closeLoginModal();
+      showToast('Login Admin berhasil. Kontrol manual aktif.');
+    } else {
+      failedAttempts += 1;
+      if (failedAttempts >= MAX_LOGIN_ATTEMPTS) {
+        lockoutUntil = Date.now() + LOCKOUT_MS;
+        failedAttempts = 0;
+      }
+      if (loginError) {
+        const sisaLock = lockoutUntil > Date.now() ? ` Tunggu ${LOCKOUT_MS / 1000} detik.` : '';
+        loginError.textContent = `Kata sandi salah!${sisaLock}`;
+        loginError.style.display = 'block';
+      }
+      if (inputPass) {
+        inputPass.select();
+        inputPass.focus();
+      }
     }
   });
 }
 
-const inputPass = document.getElementById('login-pass');
 if (inputPass && btnLoginSubmit) {
   inputPass.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') btnLoginSubmit.click();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      btnLoginSubmit.click();
+    }
   });
 }
 
 function kirimKontrolKeServer(payload) {
-  if (!GAS_URL || !GAS_URL.startsWith("https://")) return;
+  if (!GAS_URL || !GAS_URL.startsWith("https://") || !sessionAuthKey) return;
   fetch(GAS_URL, {
     method: "POST",
     mode: "no-cors",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  }).catch(err => console.error("Gagal mengirim kontrol ke server:", err));
+    body: JSON.stringify({ ...payload, auth_key: sessionAuthKey })
+  }).catch(err => {
+    console.error("Gagal mengirim kontrol ke server:", err);
+    showToast('Gagal mengirim perintah ke server.', 'danger');
+  });
 }
 
-// Event listener kontrol dengan respon instan (Optimistic UI)
 if (toggleMode) {
   toggleMode.addEventListener('change', (e) => {
     if (!isAdmin) return;
     const isAuto = e.target.checked;
     const txtMode = document.getElementById('txt-mode');
-    if (txtMode) txtMode.innerText = isAuto ? "Otomasi Dosing" : "Mode Manual";
+    if (txtMode) txtMode.textContent = isAuto ? "Otomasi Dosing" : "Mode Manual";
     updateDosingInputsState();
-    kirimKontrolKeServer({ action: "set_mode", otomatis: isAuto, auth_key: ADMIN_PASSWORD_BENAR });
+    kirimKontrolKeServer({ action: "set_mode", otomatis: isAuto });
+    showToast(isAuto ? 'Mode Otomasi Dosing diaktifkan.' : 'Mode Manual diaktifkan.');
   });
 }
 
@@ -183,7 +429,7 @@ if (toggleA) {
   toggleA.addEventListener('change', (e) => {
     if (!isAdmin || (toggleMode && toggleMode.checked)) return;
     updatePumpUI('a', e.target.checked);
-    kirimKontrolKeServer({ action: "set_pump", target: "pompa_a", state: e.target.checked, auth_key: ADMIN_PASSWORD_BENAR });
+    kirimKontrolKeServer({ action: "set_pump", target: "pompa_a", state: e.target.checked });
   });
 }
 
@@ -191,7 +437,7 @@ if (toggleB) {
   toggleB.addEventListener('change', (e) => {
     if (!isAdmin || (toggleMode && toggleMode.checked)) return;
     updatePumpUI('b', e.target.checked);
-    kirimKontrolKeServer({ action: "set_pump", target: "pompa_b", state: e.target.checked, auth_key: ADMIN_PASSWORD_BENAR });
+    kirimKontrolKeServer({ action: "set_pump", target: "pompa_b", state: e.target.checked });
   });
 }
 
@@ -199,7 +445,7 @@ if (togglePh) {
   togglePh.addEventListener('change', (e) => {
     if (!isAdmin || (toggleMode && toggleMode.checked)) return;
     updatePumpUI('ph', e.target.checked);
-    kirimKontrolKeServer({ action: "set_pump", target: "pompa_ph", state: e.target.checked, auth_key: ADMIN_PASSWORD_BENAR });
+    kirimKontrolKeServer({ action: "set_pump", target: "pompa_ph", state: e.target.checked });
   });
 }
 
@@ -207,12 +453,12 @@ if (toggleCirc) {
   toggleCirc.addEventListener('change', (e) => {
     if (!isAdmin) return;
     updateCirculationUI(e.target.checked);
-    kirimKontrolKeServer({ action: "set_pump", target: "pompa_sirkulasi", state: e.target.checked, auth_key: ADMIN_PASSWORD_BENAR });
+    kirimKontrolKeServer({ action: "set_pump", target: "pompa_sirkulasi", state: e.target.checked });
   });
 }
 
 // ==============================================================
-// 4. BATAS TARGET MIN-MAX NUTRISI
+// 5. BATAS TARGET MIN-MAX NUTRISI
 // ==============================================================
 let minEc = parseFloat(localStorage.getItem('minEc')) || 1000;
 let maxEc = parseFloat(localStorage.getItem('maxEc')) || 1200;
@@ -223,7 +469,7 @@ let maxSuhu = parseFloat(localStorage.getItem('maxSuhu')) || 28.0;
 
 function renderRangeLabels() {
   const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
-  const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.innerText = txt; };
+  const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
 
   setVal('in-min-ec', minEc);
   setVal('in-max-ec', maxEc);
@@ -254,10 +500,10 @@ const setupSaveBtn = (btnId, minId, maxId, sMin, sMax, setMin, setMax, act) => {
       localStorage.setItem(sMin, minV);
       localStorage.setItem(sMax, maxV);
       renderRangeLabels();
-      kirimKontrolKeServer({ action: "set_target", ...act(minV, maxV), auth_key: ADMIN_PASSWORD_BENAR });
-      alert("✅ Pengaturan target disimpan!");
+      kirimKontrolKeServer({ action: "set_target", ...act(minV, maxV) });
+      showToast('Pengaturan target disimpan!');
     } else {
-      alert("⚠️ Nilai Min harus lebih kecil dari Max!");
+      showToast('Nilai Min harus lebih kecil dari Max!', 'warn');
     }
   });
 };
@@ -267,7 +513,7 @@ setupSaveBtn('btn-save-ph', 'in-min-ph', 'in-max-ph', 'minPh', 'maxPh', v => min
 setupSaveBtn('btn-save-suhu', 'in-min-suhu', 'in-max-suhu', 'minSuhu', 'maxSuhu', v => minSuhu = v, v => maxSuhu = v, (min, max) => ({ min_suhu: min, max_suhu: max }));
 
 // ==============================================================
-// 5. INISIALISASI CHART.JS (RINGAN & TANPA LAG)
+// 6. INISIALISASI CHART.JS & FILTER INTERAKTIF
 // ==============================================================
 let currentChartMode = 'today';
 let todayDataSeries = [];
@@ -277,25 +523,25 @@ let historyHourlySeries = [];
 const chartCanvas = document.getElementById('sensorChart');
 let sensorChart = null;
 
-if (chartCanvas) {
+if (chartCanvas && typeof Chart !== 'undefined') {
   const ctx = chartCanvas.getContext('2d');
   sensorChart = new Chart(ctx, {
     type: 'line',
     data: {
       labels: [],
       datasets: [
-        { label: 'pH Air', borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.08)', fill: true, data: [], tension: 0.2, pointRadius: 1.5, yAxisID: 'y' },
-        { label: 'Nutrisi (ppm)', borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.08)', fill: true, data: [], tension: 0.2, pointRadius: 1.5, yAxisID: 'y1' },
-        { label: 'Suhu (°C)', borderColor: '#f59e0b', backgroundColor: 'rgba(245,158,11,0.08)', data: [], tension: 0.2, pointRadius: 1.5, yAxisID: 'y' }
+        { label: 'pH Air', borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.08)', fill: true, data: [], tension: 0.25, pointRadius: 1.5, pointHoverRadius: 5, spanGaps: true, yAxisID: 'y' },
+        { label: 'Nutrisi (ppm)', borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.08)', fill: true, data: [], tension: 0.25, pointRadius: 1.5, pointHoverRadius: 5, spanGaps: true, yAxisID: 'y1' },
+        { label: 'Suhu (°C)', borderColor: '#f59e0b', backgroundColor: 'rgba(245,158,11,0.08)', data: [], tension: 0.25, pointRadius: 1.5, pointHoverRadius: 5, spanGaps: true, yAxisID: 'y' }
       ]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      animation: { duration: 0 }, // PENTING: Menonaktifkan animasi saat update agar ringan & tidak lag
+      animation: { duration: 0 },
       interaction: { mode: 'index', intersect: false },
       plugins: {
-        legend: { labels: { color: '#8b9bb4', boxWidth: 12, font: { size: 11 } } },
+        legend: { display: false },
         zoom: {
           pan: { enabled: true, mode: 'x' },
           zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' }
@@ -310,18 +556,91 @@ if (chartCanvas) {
   });
 }
 
+// Toggle dataset visibilitas dari tombol chip
+document.querySelectorAll('.ds-chip').forEach(chip => {
+  chip.addEventListener('click', () => {
+    if (!sensorChart) return;
+    const idx = Number(chip.dataset.ds);
+    const isVisible = sensorChart.isDatasetVisible(idx);
+    sensorChart.setDatasetVisibility(idx, !isVisible);
+    chip.classList.toggle('active', !isVisible);
+    sensorChart.update('none');
+  });
+});
+
+function updateChartStats(phArr, ecArr, suhuArr) {
+  const formatStat = (arr, decimals = 1) => {
+    const valid = arr.filter(v => typeof v === 'number' && !isNaN(v));
+    if (valid.length === 0) return '--';
+    let min = valid[0], max = valid[0], sum = 0;
+    for (let i = 0; i < valid.length; i++) {
+      const v = valid[i];
+      if (v < min) min = v;
+      if (v > max) max = v;
+      sum += v;
+    }
+    const avg = sum / valid.length;
+    return `${min.toFixed(decimals)} / ${avg.toFixed(decimals)} / ${max.toFixed(decimals)}`;
+  };
+
+  const elPh = document.getElementById('stat-ph');
+  const elEc = document.getElementById('stat-ec');
+  const elSuhu = document.getElementById('stat-suhu');
+  if (elPh) elPh.textContent = formatStat(phArr, 2);
+  if (elEc) elEc.textContent = formatStat(ecArr, 0);
+  if (elSuhu) elSuhu.textContent = formatStat(suhuArr, 1);
+}
+
 const btnResetZoom = document.getElementById('btn-reset-zoom');
 if (btnResetZoom && sensorChart) {
   btnResetZoom.addEventListener('click', () => sensorChart.resetZoom());
 }
 
 // ==============================================================
-// 6. PEMUATAN DATA GRAFIK
+// 7. PEMUATAN DATA GRAFIK & CACHE INSTAN (STALE-WHILE-REVALIDATE)
 // ==============================================================
+const TODAY_CACHE_KEY = `hydroCacheToday_${todayString}`;
+const LATEST_CACHE_KEY = 'hydroCacheLatest';
+
+function saveTodayCache() {
+  try {
+    localStorage.setItem(TODAY_CACHE_KEY, JSON.stringify(todayDataSeries.slice(-600)));
+  } catch (_) {}
+}
+
+function hydrateFromCache() {
+  try {
+    const cachedToday = localStorage.getItem(TODAY_CACHE_KEY);
+    if (cachedToday) {
+      const parsed = JSON.parse(cachedToday);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        todayDataSeries = parsed;
+        activeExportData = parsed.slice();
+        renderTodayChart();
+      }
+    }
+    const cachedLatest = localStorage.getItem(LATEST_CACHE_KEY);
+    if (cachedLatest) {
+      const d = JSON.parse(cachedLatest);
+      if (d && d.suhu !== undefined) {
+        lastSuhu = d.suhu;
+        lastPh = d.ph;
+        lastEc = d.ppm;
+        lastStatusDiag = d.err_sensor || "NORMAL";
+        updateSensorCards(d.suhu, d.ph, d.ppm, d.err_sensor);
+        updatePumpUI('a', isPumpActive(d.pompa_a));
+        updatePumpUI('b', isPumpActive(d.pompa_b));
+        updatePumpUI('ph', isPumpActive(d.pompa_ph));
+        updateCirculationUI(isPumpActive(d.pompa_sirkulasi));
+      }
+    }
+  } catch (_) {}
+}
+
 async function loadTodayData() {
   if (!GAS_URL) return;
   const counter = document.getElementById('log-counter');
-  if (counter) counter.innerText = "Memuat data hari ini...";
+  if (counter && todayDataSeries.length === 0) counter.textContent = "Memuat data hari ini...";
 
   try {
     const res = await fetch(`${GAS_URL}?action=read_today`, { method: "GET", redirect: "follow" });
@@ -341,6 +660,10 @@ async function loadTodayData() {
         activeExportData.push(rowObj);
       });
 
+      if (json.data.length > 0) {
+        lastRecordedTimestamp = json.data[json.data.length - 1].waktu;
+      }
+      saveTodayCache();
       if (currentChartMode === 'today') renderTodayChart();
     }
   } catch (err) {
@@ -350,19 +673,25 @@ async function loadTodayData() {
 
 function renderTodayChart() {
   if (!sensorChart) return;
+  const phArr = todayDataSeries.map(i => i.ph);
+  const ecArr = todayDataSeries.map(i => i.ec);
+  const suhuArr = todayDataSeries.map(i => i.suhu);
+
   sensorChart.data.labels = todayDataSeries.map(i => i.time);
-  sensorChart.data.datasets[0].data = todayDataSeries.map(i => i.ph);
-  sensorChart.data.datasets[1].data = todayDataSeries.map(i => i.ec);
-  sensorChart.data.datasets[2].data = todayDataSeries.map(i => i.suhu);
-  sensorChart.update('none'); // Update instan tanpa animasi berat
+  sensorChart.data.datasets[0].data = phArr;
+  sensorChart.data.datasets[1].data = ecArr;
+  sensorChart.data.datasets[2].data = suhuArr;
+  sensorChart.update('none');
+  updateChartStats(phArr, ecArr, suhuArr);
+
   const counter = document.getElementById('log-counter');
-  if (counter) counter.innerText = `Data Hari Ini (${todayString}): ${todayDataSeries.length} sampel`;
+  if (counter) counter.textContent = `Data Hari Ini (${todayString}): ${todayDataSeries.length} sampel`;
 }
 
 async function loadDataByDate(dateStr) {
   if (!GAS_URL) return;
   const logCounter = document.getElementById('log-counter');
-  if (logCounter) logCounter.innerText = `Memuat data tanggal ${dateStr}...`;
+  if (logCounter) logCounter.textContent = `Memuat data tanggal ${dateStr}...`;
 
   try {
     const res = await fetch(`${GAS_URL}?action=read_by_date&date=${dateStr}`, { method: "GET", redirect: "follow" });
@@ -373,12 +702,13 @@ async function loadDataByDate(dateStr) {
       activeExportData = [];
 
       if (json.data.length === 0) {
-        if (logCounter) logCounter.innerText = `Data ${dateStr}: 0 sampel`;
+        if (logCounter) logCounter.textContent = `Data ${dateStr}: 0 sampel`;
         if (sensorChart) {
           sensorChart.data.labels = [];
           sensorChart.data.datasets.forEach(ds => ds.data = []);
           sensorChart.update('none');
         }
+        updateChartStats([], [], []);
         return;
       }
 
@@ -403,18 +733,20 @@ async function loadDataByDate(dateStr) {
         sensorChart.data.datasets[2].data = suhuPoints;
         sensorChart.update('none');
       }
+      updateChartStats(phPoints, ecPoints, suhuPoints);
 
-      if (logCounter) logCounter.innerText = `Riwayat ${dateStr}: ${json.data.length} sampel`;
+      if (logCounter) logCounter.textContent = `Riwayat ${dateStr}: ${json.data.length} sampel`;
     }
   } catch (err) {
     console.error(`Gagal mengambil data tanggal ${dateStr}:`, err);
+    showToast(`Gagal memuat data tanggal ${dateStr}.`, 'danger');
   }
 }
 
 async function loadHourlyHistoryForMonth(monthStr) {
   if (!GAS_URL) return;
   const counter = document.getElementById('log-counter');
-  if (counter) counter.innerText = `Memuat riwayat jam bulan ${monthStr}...`;
+  if (counter) counter.textContent = `Memuat riwayat jam bulan ${monthStr}...`;
 
   try {
     if (allHourlyData.length === 0) {
@@ -425,8 +757,7 @@ async function loadHourlyHistoryForMonth(monthStr) {
       }
     }
 
-    const filtered = allHourlyData.filter(item => item.bucket && item.bucket.startsWith(monthStr));
-    historyHourlySeries = filtered;
+    historyHourlySeries = allHourlyData.filter(item => item.bucket && item.bucket.startsWith(monthStr));
     currentExportDate = monthStr;
     renderHistoryChart(monthStr);
   } catch (err) {
@@ -436,15 +767,20 @@ async function loadHourlyHistoryForMonth(monthStr) {
 
 function renderHistoryChart(monthStr = "") {
   if (!sensorChart) return;
+  const phArr = historyHourlySeries.map(i => Number(i.avg_ph));
+  const ecArr = historyHourlySeries.map(i => Math.round(Number(i.avg_ppm)));
+  const suhuArr = historyHourlySeries.map(i => Number(i.avg_suhu));
+
   sensorChart.data.labels = historyHourlySeries.map(i => i.label);
-  sensorChart.data.datasets[0].data = historyHourlySeries.map(i => Number(i.avg_ph));
-  sensorChart.data.datasets[1].data = historyHourlySeries.map(i => Math.round(Number(i.avg_ppm)));
-  sensorChart.data.datasets[2].data = historyHourlySeries.map(i => Number(i.avg_suhu));
+  sensorChart.data.datasets[0].data = phArr;
+  sensorChart.data.datasets[1].data = ecArr;
+  sensorChart.data.datasets[2].data = suhuArr;
   sensorChart.update('none');
+  updateChartStats(phArr, ecArr, suhuArr);
 
   const counter = document.getElementById('log-counter');
   if (counter) {
-    counter.innerText = historyHourlySeries.length === 0 ? `Riwayat Bulan ${monthStr}: 0 data` : `Riwayat Agregasi ${monthStr}: ${historyHourlySeries.length} jam`;
+    counter.textContent = historyHourlySeries.length === 0 ? `Riwayat Bulan ${monthStr}: 0 data` : `Riwayat Agregasi ${monthStr}: ${historyHourlySeries.length} jam`;
   }
 }
 
@@ -549,36 +885,69 @@ if (btnQuickMonth) {
   });
 }
 
+// Hydrate langsung dari cache lokal (0ms delay), lalu sinkronkan di latar belakang
+hydrateFromCache();
 loadTodayData();
 
 // ==============================================================
-// 7. POLLING REAL-TIME YANG DIOPTIMALKAN (8 DETIK)
+// 8. POLLING REAL-TIME ANTI-OVERLAP & VISIBILITY-AWARE
 // ==============================================================
 let lastRecordedTimestamp = null;
+let pollTimerId = null;
+let isFetchingLatest = false;
+
+const syncPill = document.getElementById('sync-status');
+const syncText = document.getElementById('sync-text');
+const btnRefreshNow = document.getElementById('btn-refresh-now');
+
+function setSyncState(state, text) {
+  if (syncPill) {
+    syncPill.classList.remove('syncing', 'error');
+    if (state === 'syncing' || state === 'error') syncPill.classList.add(state);
+  }
+  if (syncText) syncText.textContent = text;
+  if (btnRefreshNow) btnRefreshNow.classList.toggle('spinning', state === 'syncing');
+}
 
 async function fetchLatestFromSheets() {
-  if (!GAS_URL || !GAS_URL.startsWith("https://")) return;
+  if (!GAS_URL || !GAS_URL.startsWith("https://") || isFetchingLatest) return;
+  isFetchingLatest = true;
+  setSyncState('syncing', 'Menyinkronkan...');
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
 
   try {
-    const response = await fetch(`${GAS_URL}?action=read_latest`, { method: "GET", redirect: "follow" });
+    const response = await fetch(`${GAS_URL}?action=read_latest`, {
+      method: "GET",
+      redirect: "follow",
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
     if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
     const json = await response.json();
 
     if (json.status === "success" && json.data) {
+      prevSuhu = lastSuhu;
+      prevPh = lastPh;
+      prevEc = lastEc;
+
       lastSuhu = json.data.suhu;
       lastPh = json.data.ph;
       lastEc = json.data.ppm;
       lastStatusDiag = json.data.err_sensor || "NORMAL";
 
+      try {
+        localStorage.setItem(LATEST_CACHE_KEY, JSON.stringify(json.data));
+      } catch (_) {}
+
       updateSensorCards(json.data.suhu, json.data.ph, json.data.ppm, json.data.err_sensor);
 
-      // Sinkronisasi status sakelar pompa
       updatePumpUI('a', isPumpActive(json.data.pompa_a));
       updatePumpUI('b', isPumpActive(json.data.pompa_b));
       updatePumpUI('ph', isPumpActive(json.data.pompa_ph));
       updateCirculationUI(isPumpActive(json.data.pompa_sirkulasi));
 
-      // Perbarui deret grafik jika ada data baru
       if (json.data.waktu !== lastRecordedTimestamp) {
         lastRecordedTimestamp = json.data.waktu;
 
@@ -596,6 +965,7 @@ async function fetchLatestFromSheets() {
         };
 
         todayDataSeries.push(rowObj);
+        saveTodayCache();
 
         if (currentChartMode === 'today') {
           activeExportData.push(rowObj);
@@ -603,40 +973,101 @@ async function fetchLatestFromSheets() {
         }
       }
 
-      // Sinkronisasi mode otomasi
       if (json.data.otomatis !== undefined && toggleMode) {
         const isAuto = Boolean(json.data.otomatis);
         if (toggleMode.checked !== isAuto) {
           toggleMode.checked = isAuto;
           const txtMode = document.getElementById('txt-mode');
-          if (txtMode) txtMode.innerText = isAuto ? "Otomasi Dosing" : "Mode Manual";
+          if (txtMode) txtMode.textContent = isAuto ? "Otomasi Dosing" : "Mode Manual";
           updateDosingInputsState();
         }
       }
 
-      // Indikator status ESP32 Online / Offline
       const waktuServer = new Date(json.data.waktu).getTime();
       const selisihDetik = Math.abs(Math.floor((Date.now() - waktuServer) / 1000));
       if (!isNaN(waktuServer) && selisihDetik > 120) {
         tandaiEspOffline(selisihDetik);
-      } else {
-        kembalikanStatusOnline();
       }
+
+      setSyncState('ok', `Sync ${timeFormatter.format(new Date())}`);
     }
   } catch (err) {
+    clearTimeout(timeoutId);
     console.error("Gagal sinkronisasi data dari Sheets:", err);
+    setSyncState('error', 'Gagal sync');
+  } finally {
+    isFetchingLatest = false;
+    scheduleNextPoll();
   }
 }
 
+function scheduleNextPoll() {
+  clearTimeout(pollTimerId);
+  if (document.visibilityState === 'visible') {
+    pollTimerId = setTimeout(fetchLatestFromSheets, 4000);
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    fetchLatestFromSheets();
+  } else {
+    clearTimeout(pollTimerId);
+  }
+});
+
+if (btnRefreshNow) {
+  btnRefreshNow.addEventListener('click', () => {
+    clearTimeout(pollTimerId);
+    fetchLatestFromSheets();
+    loadTodayData();
+  });
+}
+
 fetchLatestFromSheets();
-// Diubah dari 6000ms ke 8000ms agar stabil, mencegah rate-limit GAS, dan menjaga performa ringan
-setInterval(fetchLatestFromSheets, 4000);
 
 // ==============================================================
-// 8. PEMBARUAN TAMPILAN KARTU & STATUS SAKELAR
+// 9. PEMBARUAN TAMPILAN KARTU, TREN & RANGE METER
 // ==============================================================
+function updateTrendBadge(id, current, previous, decimals) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const cur = Number(current);
+  const prev = Number(previous);
+  if (previous === null || previous === undefined || isNaN(cur) || isNaN(prev)) {
+    el.textContent = '● Live';
+    el.className = 'trend-badge';
+    return;
+  }
+  const diff = cur - prev;
+  const threshold = decimals === 0 ? 1 : 0.01;
+  if (Math.abs(diff) < threshold) {
+    el.textContent = '● Stabil';
+    el.className = 'trend-badge';
+  } else if (diff > 0) {
+    el.textContent = `▲ +${diff.toFixed(decimals)}`;
+    el.className = 'trend-badge up';
+  } else {
+    el.textContent = `▼ ${diff.toFixed(decimals)}`;
+    el.className = 'trend-badge down';
+  }
+}
+
+function updateRangeMeter(id, val, min, max) {
+  const el = document.getElementById(id);
+  if (!el || isNaN(val)) return;
+  const span = Math.max(max - min, 0.1);
+  const viewMin = min - span * 0.5;
+  const viewMax = max + span * 0.5;
+  const pct = Math.max(6, Math.min(100, ((val - viewMin) / (viewMax - viewMin)) * 100));
+  el.style.width = `${pct.toFixed(1)}%`;
+  el.classList.remove('warn', 'danger');
+  if (val > max) el.classList.add('danger');
+  else if (val < min) el.classList.add('warn');
+}
+
 function updateSensorCards(suhu, ph, ec, statusDiag = "NORMAL") {
-  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val; };
+  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
   const numPh = Number(ph);
   const numEc = Number(ec);
   const numSuhu = Number(suhu);
@@ -644,6 +1075,14 @@ function updateSensorCards(suhu, ph, ec, statusDiag = "NORMAL") {
   setVal('val-ph', !isNaN(numPh) ? numPh.toFixed(2) : '--');
   setVal('val-ec', !isNaN(numEc) ? Math.round(numEc) : '--');
   setVal('val-suhu', !isNaN(numSuhu) ? numSuhu.toFixed(1) : '--');
+
+  updateTrendBadge('trend-ph', numPh, prevPh, 2);
+  updateTrendBadge('trend-ec', numEc, prevEc, 0);
+  updateTrendBadge('trend-suhu', numSuhu, prevSuhu, 1);
+
+  updateRangeMeter('bar-ph', numPh, minPh, maxPh);
+  updateRangeMeter('bar-ec', numEc, minEc, maxEc);
+  updateRangeMeter('bar-suhu', numSuhu, minSuhu, maxSuhu);
 
   const boxPh = document.getElementById('box-ph');
   const boxEc = document.getElementById('box-ec');
@@ -674,19 +1113,19 @@ function updateSensorCards(suhu, ph, ec, statusDiag = "NORMAL") {
     const isNormalDiag = !statusDiag || statusDiag.toUpperCase().includes("NORMAL");
 
     if (!isNormalDiag) {
-      badge.innerText = `⚠️ ANOMALI: ${statusDiag}`;
+      badge.textContent = `⚠️ ANOMALI: ${statusDiag}`;
       badge.className = "badge-pill danger";
     } else if (isEcLow || isPhLow) {
-      badge.innerText = "● KURANG (DOSING DIPERLUKAN)";
+      badge.textContent = "● KURANG (DOSING DIPERLUKAN)";
       badge.className = "badge-pill warn";
     } else if (isEcHigh || isPhHigh || isSuhuHigh) {
-      badge.innerText = "● MELEBIHI BATAS MAKSIMAL";
+      badge.textContent = "● MELEBIHI BATAS MAKSIMAL";
       badge.className = "badge-pill danger";
     } else if (isSuhuLow) {
-      badge.innerText = "● SUHU AIR DI BAWAH TARGET";
+      badge.textContent = "● SUHU AIR DI BAWAH TARGET";
       badge.className = "badge-pill warn";
     } else {
-      badge.innerText = "● RENTANG IDEAL PAKCOY";
+      badge.textContent = "● RENTANG IDEAL PAKCOY";
       badge.className = "badge-pill";
     }
   }
@@ -702,7 +1141,7 @@ function updatePumpUI(prefix, isOn) {
   if (dotEl) {
     dotEl.className = isOn ? (prefix === 'ph' ? "dot on-blue" : "dot on") : "dot";
   }
-  if (txtEl) txtEl.innerText = isOn ? "Menyala" : "Mati";
+  if (txtEl) txtEl.textContent = isOn ? "Menyala" : "Mati";
   if (cardEl) {
     cardEl.classList.toggle('active-pump', isOn && prefix !== 'ph');
     cardEl.classList.toggle('active-ph', isOn && prefix === 'ph');
@@ -717,7 +1156,7 @@ function updateCirculationUI(isOn) {
 
   if (toggleEl && toggleEl.checked !== isOn) toggleEl.checked = isOn;
   if (dotEl) dotEl.className = isOn ? "dot on-cyan" : "dot";
-  if (txtEl) txtEl.innerText = isOn ? "Menyala" : "Mati";
+  if (txtEl) txtEl.textContent = isOn ? "Menyala" : "Mati";
   if (cardEl) cardEl.classList.toggle('active-circulation', isOn);
 }
 
@@ -730,21 +1169,19 @@ function tandaiEspOffline(selisihDetik) {
     let strWaktu = `${selisihDetik} dtk`;
     if (jam > 0) strWaktu = `${jam} jam ${menit % 60} mnt`;
     else if (menit > 0) strWaktu = `${menit} mnt`;
-    badge.innerText = `🔴 ESP32 OFFLINE (${strWaktu} lalu)`;
+    badge.textContent = `🔴 ESP32 OFFLINE (${strWaktu} lalu)`;
   }
 }
 
-function kembalikanStatusOnline() {}
-
 // ==============================================================
-// 9. UNDUH CSV & RESET CACHE
+// 10. UNDUH CSV & RESET CACHE
 // ==============================================================
 const btnDownload = document.getElementById('btn-download');
 if (btnDownload) {
   btnDownload.addEventListener('click', () => {
     if (currentChartMode === 'history') {
       if (!historyHourlySeries || historyHourlySeries.length === 0) {
-        alert(`⚠️ Tidak ada data untuk bulan ${currentExportDate}.`);
+        showToast(`Tidak ada data untuk bulan ${currentExportDate}.`, 'warn');
         return;
       }
       let csvContent = "\uFEFFJam / Periode,Rata-rata pH,Rata-rata Nutrisi TDS (PPM),Rata-rata Suhu Air (°C),Jumlah Sampel\n";
@@ -759,7 +1196,7 @@ if (btnDownload) {
     const targetDate = (dateInput && dateInput.value) ? dateInput.value : currentExportDate;
 
     if (!activeExportData || activeExportData.length === 0) {
-      alert(`⚠️ Tidak ada data sensor untuk tanggal ${targetDate}.`);
+      showToast(`Tidak ada data sensor untuk tanggal ${targetDate}.`, 'warn');
       return;
     }
 
@@ -781,22 +1218,30 @@ function downloadCsvFile(content, filename) {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+  showToast(`Berhasil mengunduh ${filename}`);
 }
 
 const btnResetCache = document.getElementById('btn-reset-cache');
 if (btnResetCache) {
-  btnResetCache.addEventListener('click', () => {
-    if (!confirm("Hapus seluruh cache riwayat lokal di browser ini? Data asli di Google Sheets tetap aman.")) return;
+  btnResetCache.addEventListener('click', async () => {
+    const ok = await showConfirmDialog(
+      'Reset Cache Lokal',
+      'Hapus seluruh cache riwayat lokal di browser ini? Data asli di Google Sheets tetap aman.'
+    );
+    if (!ok) return;
     allHourlyData = [];
     todayDataSeries = [];
     historyHourlySeries = [];
     activeExportData = [];
+    localStorage.removeItem(TODAY_CACHE_KEY);
+    localStorage.removeItem(LATEST_CACHE_KEY);
     if (sensorChart) {
       sensorChart.data.labels = [];
       sensorChart.data.datasets.forEach(ds => ds.data = []);
       sensorChart.update('none');
     }
+    updateChartStats([], [], []);
     loadTodayData();
-    alert("✅ Cache riwayat lokal berhasil dibersihkan!");
+    showToast('Cache riwayat lokal berhasil dibersihkan!');
   });
 }
