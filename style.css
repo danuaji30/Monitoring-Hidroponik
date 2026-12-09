@@ -208,14 +208,12 @@ body {
   border-color: rgba(148, 163, 184, 0.32);
 }
 
-/* Status kartu sensor */
+/* Status kartu sensor: glow halus tanpa merusak garis aksen atas */
 .sensor-card.status-warn {
-  border-color: rgba(245, 158, 11, 0.55);
-  box-shadow: 0 10px 28px -8px rgba(245, 158, 11, 0.22);
+  box-shadow: 0 10px 28px -8px rgba(245, 158, 11, 0.25);
 }
 .sensor-card.status-danger {
-  border-color: rgba(239, 68, 68, 0.6);
-  box-shadow: 0 10px 28px -8px rgba(239, 68, 68, 0.26);
+  box-shadow: 0 10px 28px -8px rgba(239, 68, 68, 0.28);
 }
 
 #box-ph { border-top: 4px solid var(--accent-blue); }
@@ -269,11 +267,11 @@ body {
   height: 100%;
   width: 0%;
   border-radius: 999px;
-  background: var(--accent-green);
-  transition: width 0.35s ease, background-color 0.3s ease;
+  transition: width 0.35s ease;
 }
-.range-fill.warn { background: var(--accent-amber); }
-.range-fill.danger { background: var(--accent-red); }
+#box-ph .range-fill { background: linear-gradient(90deg, #2563eb, #60a5fa); }
+#box-ec .range-fill { background: linear-gradient(90deg, #059669, #34d399); }
+#box-suhu .range-fill { background: linear-gradient(90deg, #d97706, #fbbf24); }
 
 .card-foot { font-size: 0.82rem; color: var(--text-muted); font-weight: 500; }
 
