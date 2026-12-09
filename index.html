@@ -4,12 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>HydroSmart - Dashboard Monitoring Hidroponik</title>
+
+  <!-- Resource Hints untuk mempercepat koneksi ke CDN & Google Apps Script -->
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://script.google.com" crossorigin>
+
   <link rel="stylesheet" href="style.css">
-  
-  <!-- Pustaka Visualisasi & Interaksi Geser -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+
+  <!-- Pustaka Visualisasi & Interaksi Geser (defer agar tidak memblokir render awal) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+  <script defer src="app.js"></script>
 </head>
 <body>
   <div class="container">
@@ -18,12 +24,12 @@
       <div class="logo-area">
         <h1>🌱 HydroSmart <span>Pakcoy Pro</span></h1>
         <div class="realtime-clock">
-          <span id="rt-date">KAMIS, 6 NOVEMBER 2026</span> • <span id="rt-time">09:00:00</span>
+          <span id="rt-date">MEMUAT TANGGAL...</span> • <span id="rt-time">--:--:--</span>
         </div>
       </div>
       <div class="header-actions">
-        <button id="btn-theme" class="btn-circle" title="Ubah Tema">🌙</button>
-        <button id="btn-auth" class="btn-pill">🔑 Login Admin</button>
+        <button id="btn-theme" class="btn-circle" type="button" title="Ubah Tema" aria-label="Ubah Tema">🌙</button>
+        <button id="btn-auth" class="btn-pill" type="button">🔑 Login Admin</button>
       </div>
     </header>
 
@@ -31,35 +37,54 @@
     <div class="status-banner">
       <span class="label">Status Sistem:</span>
       <span id="overall-badge" class="badge-pill">● MEMUAT STATUS...</span>
-      <span id="log-counter" class="sub-label">Data Terekam: 0 sampel</span>
+      <div class="banner-meta">
+        <span id="sync-status" class="sync-pill" title="Waktu sinkronisasi terakhir">
+          <span class="sync-dot"></span>
+          <span id="sync-text">Menyinkronkan...</span>
+        </span>
+        <button id="btn-refresh-now" class="btn-icon-sm" type="button" title="Segarkan data sekarang" aria-label="Segarkan data sekarang">↻</button>
+        <span id="log-counter" class="sub-label">Data Terekam: 0 sampel</span>
+      </div>
     </div>
 
     <!-- SENSOR CARDS -->
     <section class="grid-3">
-      <div class="bubble-card" id="box-ph">
+      <div class="bubble-card sensor-card" id="box-ph">
         <div class="card-head">
           <span class="icon">🧪</span>
           <h3>Keasaman (pH)</h3>
+          <span class="trend-badge" id="trend-ph">--</span>
         </div>
         <div class="card-val"><span id="val-ph">--</span></div>
+        <div class="range-meter" aria-hidden="true">
+          <div class="range-fill" id="bar-ph"></div>
+        </div>
         <div class="card-foot">Target: <span id="lbl-range-ph">5.8 - 6.2</span></div>
       </div>
 
-      <div class="bubble-card" id="box-ec">
+      <div class="bubble-card sensor-card" id="box-ec">
         <div class="card-head">
           <span class="icon">⚡</span>
           <h3>Kepekatan Nutrisi</h3>
+          <span class="trend-badge" id="trend-ec">--</span>
         </div>
         <div class="card-val"><span id="val-ec">--</span> <small>PPM</small></div>
+        <div class="range-meter" aria-hidden="true">
+          <div class="range-fill" id="bar-ec"></div>
+        </div>
         <div class="card-foot">Target: <span id="lbl-range-ec">1000 - 1200</span> PPM</div>
       </div>
 
-      <div class="bubble-card" id="box-suhu">
+      <div class="bubble-card sensor-card" id="box-suhu">
         <div class="card-head">
           <span class="icon">🌡️</span>
           <h3>Suhu Air Tandon</h3>
+          <span class="trend-badge" id="trend-suhu">--</span>
         </div>
         <div class="card-val"><span id="val-suhu">--</span> <small>°C</small></div>
+        <div class="range-meter" aria-hidden="true">
+          <div class="range-fill" id="bar-suhu"></div>
+        </div>
         <div class="card-foot">Target: <span id="lbl-range-suhu">22.0 - 28.0</span> °C</div>
       </div>
     </section>
@@ -68,8 +93,8 @@
     <section class="bubble-card chart-section">
       <div class="chart-header">
         <div class="chart-mode-group">
-          <button id="btn-mode-today" class="btn-mode active">📅 Hari Ini</button>
-          <button id="btn-mode-history" class="btn-mode">📊 Rata-rata/Jam</button>
+          <button id="btn-mode-today" class="btn-mode active" type="button">📅 Hari Ini</button>
+          <button id="btn-mode-history" class="btn-mode" type="button">📊 Rata-rata/Jam</button>
         </div>
 
         <!-- Filter Hari -->
@@ -81,14 +106,14 @@
 
         <!-- Filter Bulan -->
         <div class="date-picker-wrapper" id="wrapper-month-filter" style="display: none;">
-          <label class="date-label">Periode:</label>
+          <label class="date-label" for="select-month">Periode:</label>
           <select id="select-month" class="date-input select-picker">
             <option value="01">Januari</option><option value="02">Februari</option><option value="03">Maret</option>
             <option value="04">April</option><option value="05">Mei</option><option value="06">Juni</option>
             <option value="07">Juli</option><option value="08">Agustus</option><option value="09">September</option>
             <option value="10">Oktober</option><option value="11">November</option><option value="12">Desember</option>
           </select>
-          <select id="select-year" class="date-input select-picker">
+          <select id="select-year" class="date-input select-picker" aria-label="Pilih Tahun">
             <option value="2025">2025</option><option value="2026">2026</option><option value="2027">2027</option>
           </select>
           <button id="btn-quick-month" class="btn-quick-today" type="button">Bulan Ini</button>
@@ -96,11 +121,32 @@
         </div>
 
         <div class="chart-btn-group">
-          <button id="btn-reset-zoom" class="btn-sm" title="Kembalikan posisi grafik">↺ Reset Zoom</button>
-          <button id="btn-download" class="btn-sm">📥 Unduh CSV</button>
-          <button id="btn-reset-cache" class="btn-sm btn-danger">🗑️ Reset Cache</button>
+          <button id="btn-reset-zoom" class="btn-sm" type="button" title="Kembalikan posisi grafik">↺ Reset Zoom</button>
+          <button id="btn-download" class="btn-sm" type="button">📥 Unduh CSV</button>
+          <button id="btn-reset-cache" class="btn-sm btn-danger" type="button">🗑️ Reset Cache</button>
         </div>
       </div>
+
+      <!-- Baris Interaktif: Filter Garis & Ringkasan Statistik -->
+      <div class="chart-toolbar">
+        <div class="dataset-toggles" role="group" aria-label="Filter grafik sensor">
+          <button type="button" class="ds-chip active" data-ds="0" id="toggle-ds-0">
+            <span class="chip-dot ph"></span> pH Air
+          </button>
+          <button type="button" class="ds-chip active" data-ds="1" id="toggle-ds-1">
+            <span class="chip-dot ec"></span> Nutrisi (PPM)
+          </button>
+          <button type="button" class="ds-chip active" data-ds="2" id="toggle-ds-2">
+            <span class="chip-dot suhu"></span> Suhu (°C)
+          </button>
+        </div>
+        <div class="chart-stats" id="chart-stats">
+          <span class="stat-chip">pH: <strong id="stat-ph">--</strong></span>
+          <span class="stat-chip">PPM: <strong id="stat-ec">--</strong></span>
+          <span class="stat-chip">Suhu: <strong id="stat-suhu">--</strong></span>
+        </div>
+      </div>
+
       <div class="chart-wrapper">
         <canvas id="sensorChart"></canvas>
       </div>
@@ -114,7 +160,7 @@
           <span id="txt-mode">Otomasi Dosing</span>
           <div class="switch-container admin-only locked" title="Ubah Mode Otomasi (Khusus Admin)">
             <label class="switch">
-              <input type="checkbox" id="toggle-mode" checked disabled>
+              <input type="checkbox" id="toggle-mode" checked disabled aria-label="Mode Otomasi Dosing">
               <span class="slider round"></span>
             </label>
           </div>
@@ -135,7 +181,7 @@
             </div>
             <div class="switch-container admin-only locked" title="Kontrol Pompa Nutrisi A">
               <label class="switch">
-                <input type="checkbox" id="toggle-a" disabled>
+                <input type="checkbox" id="toggle-a" disabled aria-label="Sakelar Pompa Nutrisi A">
                 <span class="slider round"></span>
               </label>
             </div>
@@ -155,7 +201,7 @@
             </div>
             <div class="switch-container admin-only locked" title="Kontrol Pompa Nutrisi B">
               <label class="switch">
-                <input type="checkbox" id="toggle-b" disabled>
+                <input type="checkbox" id="toggle-b" disabled aria-label="Sakelar Pompa Nutrisi B">
                 <span class="slider round"></span>
               </label>
             </div>
@@ -175,7 +221,7 @@
             </div>
             <div class="switch-container admin-only locked" title="Kontrol Penstabil pH">
               <label class="switch">
-                <input type="checkbox" id="toggle-ph" disabled>
+                <input type="checkbox" id="toggle-ph" disabled aria-label="Sakelar Penstabil pH">
                 <span class="slider round"></span>
               </label>
             </div>
@@ -195,7 +241,7 @@
             </div>
             <div class="switch-container admin-only locked" title="Kontrol Pompa Sirkulasi">
               <label class="switch">
-                <input type="checkbox" id="toggle-circ" disabled>
+                <input type="checkbox" id="toggle-circ" disabled aria-label="Sakelar Pompa Sirkulasi">
                 <span class="slider round"></span>
               </label>
             </div>
@@ -209,49 +255,65 @@
       <h3>🎯 Konfigurasi Batas Target Nutrisi Pakcoy</h3>
       <div class="inputs-grid">
         <div class="input-group">
-          <label>Target PPM (Min / Max)</label>
+          <label for="in-min-ec">Target PPM (Min / Max)</label>
           <div class="row-inputs">
-            <input type="number" id="in-min-ec" value="1000">
-            <input type="number" id="in-max-ec" value="1200">
-            <button id="btn-save-ec" class="btn-save">Simpan</button>
+            <input type="number" id="in-min-ec" value="1000" aria-label="Minimum PPM">
+            <input type="number" id="in-max-ec" value="1200" aria-label="Maksimum PPM">
+            <button id="btn-save-ec" class="btn-save" type="button">Simpan</button>
           </div>
         </div>
 
         <div class="input-group">
-          <label>Target pH (Min / Max)</label>
+          <label for="in-min-ph">Target pH (Min / Max)</label>
           <div class="row-inputs">
-            <input type="number" step="0.1" id="in-min-ph" value="5.8">
-            <input type="number" step="0.1" id="in-max-ph" value="6.2">
-            <button id="btn-save-ph" class="btn-save">Simpan</button>
+            <input type="number" step="0.1" id="in-min-ph" value="5.8" aria-label="Minimum pH">
+            <input type="number" step="0.1" id="in-max-ph" value="6.2" aria-label="Maksimum pH">
+            <button id="btn-save-ph" class="btn-save" type="button">Simpan</button>
           </div>
         </div>
 
         <div class="input-group">
-          <label>Target Suhu °C (Min / Max)</label>
+          <label for="in-min-suhu">Target Suhu °C (Min / Max)</label>
           <div class="row-inputs">
-            <input type="number" step="0.5" id="in-min-suhu" value="22.0">
-            <input type="number" step="0.5" id="in-max-suhu" value="28.0">
-            <button id="btn-save-suhu" class="btn-save">Simpan</button>
+            <input type="number" step="0.5" id="in-min-suhu" value="22.0" aria-label="Minimum Suhu">
+            <input type="number" step="0.5" id="in-max-suhu" value="28.0" aria-label="Maksimum Suhu">
+            <button id="btn-save-suhu" class="btn-save" type="button">Simpan</button>
           </div>
         </div>
       </div>
     </section>
   </div>
 
-  <!-- MODAL LOGIN ADMIN -->
-  <div class="modal" id="modal-login">
-    <div class="modal-content bubble-card">
-      <h3>Autentikasi Hak Akses Admin</h3>
+  <!-- MODAL LOGIN ADMIN (Native Dialog) -->
+  <dialog class="native-dialog" id="modal-login" closedby="any" aria-labelledby="modal-login-title">
+    <div class="dialog-card bubble-card">
+      <h1 id="modal-login-title">🔐 Autentikasi Hak Akses Admin</h1>
       <p>Masukkan kata sandi untuk mengubah mode otomasi, sakelar pompa, dan target nutrisi.</p>
-      <input type="password" id="login-pass" placeholder="Kata Sandi Admin">
-      <div id="login-error" class="error-msg">Kata sandi salah!</div>
+      <div class="password-field">
+        <input type="password" id="login-pass" placeholder="Kata Sandi Admin" autocomplete="current-password" autofocus>
+        <button type="button" id="btn-toggle-pass" class="btn-eye" aria-label="Tampilkan kata sandi" title="Tampilkan/Sembunyikan">👁️</button>
+      </div>
+      <div id="login-error" class="error-msg" role="alert">Kata sandi salah!</div>
       <div class="modal-actions">
-        <button id="btn-login-cancel" class="btn-secondary">Batal</button>
-        <button id="btn-login-submit" class="btn-primary">Masuk</button>
+        <button id="btn-login-cancel" class="btn-secondary" type="button">Batal</button>
+        <button id="btn-login-submit" class="btn-primary" type="button">Masuk</button>
       </div>
     </div>
-  </div>
+  </dialog>
 
-  <script src="app.js"></script>
+  <!-- MODAL KONFIRMASI (Native Dialog, pengganti confirm()) -->
+  <dialog class="native-dialog" id="modal-confirm" closedby="any" aria-labelledby="modal-confirm-title">
+    <div class="dialog-card bubble-card">
+      <h1 id="modal-confirm-title">Konfirmasi</h1>
+      <p id="modal-confirm-desc"></p>
+      <form method="dialog" class="modal-actions">
+        <button value="cancel" class="btn-secondary" autofocus>Batal</button>
+        <button value="confirm" id="btn-confirm-ok" class="btn-primary">Ya, Lanjutkan</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- TOAST NOTIFICATIONS -->
+  <div id="toast-region" class="toast-region" role="region" aria-label="Notifikasi" aria-live="polite"></div>
 </body>
 </html>
