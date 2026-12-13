@@ -3,15 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HydroSmart - Dashboard Monitoring Hidroponik</title>
+  <title>HydroSmart — Monitoring Hidroponik</title>
 
-  <!-- Resource Hints untuk mempercepat koneksi ke CDN & Google Apps Script -->
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="preconnect" href="https://script.google.com" crossorigin>
 
   <link rel="stylesheet" href="style.css">
 
-  <!-- Pustaka Visualisasi & Interaksi Geser (defer agar tidak memblokir render awal) -->
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
@@ -22,36 +20,44 @@
     <!-- HEADER -->
     <header class="header">
       <div class="logo-area">
-        <h1>🌱 HydroSmart <span>Pakcoy Pro</span></h1>
+        <div class="brand-row">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <h1>HydroSmart <span class="brand-sub">Pakcoy</span></h1>
+        </div>
         <div class="realtime-clock">
-          <span id="rt-date">MEMUAT TANGGAL...</span> • <span id="rt-time">--:--:--</span>
+          <span id="rt-date">MEMUAT TANGGAL...</span> &middot; <span id="rt-time">--:--:--</span>
         </div>
       </div>
       <div class="header-actions">
-        <button id="btn-theme" class="btn-circle" type="button" title="Ubah Tema" aria-label="Ubah Tema">🌙</button>
-        <button id="btn-auth" class="btn-pill" type="button">🔑 Login Admin</button>
+        <button id="btn-theme" class="btn-icon" type="button" title="Ubah Tema" aria-label="Ubah Tema">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button id="btn-auth" class="btn-auth" type="button">Login Admin</button>
       </div>
     </header>
 
-    <!-- STATUS BANNER -->
+    <!-- STATUS BAR -->
     <div class="status-banner">
-      <span class="label">Status Sistem:</span>
-      <span id="overall-badge" class="badge-pill">● MEMUAT STATUS...</span>
+      <div class="status-left">
+        <span class="label">Status</span>
+        <span id="overall-badge" class="badge-pill">MEMUAT...</span>
+      </div>
       <div class="banner-meta">
         <span id="sync-status" class="sync-pill" title="Waktu sinkronisasi terakhir">
           <span class="sync-dot"></span>
           <span id="sync-text">Menyinkronkan...</span>
         </span>
-        <button id="btn-refresh-now" class="btn-icon-sm" type="button" title="Segarkan data sekarang" aria-label="Segarkan data sekarang">↻</button>
-        <span id="log-counter" class="sub-label">Data Terekam: 0 sampel</span>
+        <button id="btn-refresh-now" class="btn-icon-sm" type="button" title="Segarkan data sekarang" aria-label="Segarkan data sekarang">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        </button>
+        <span id="log-counter" class="sub-label">0 sampel</span>
       </div>
     </div>
 
     <!-- SENSOR CARDS -->
     <section class="grid-3">
-      <div class="bubble-card sensor-card" id="box-ph">
+      <div class="panel sensor-card" id="box-ph">
         <div class="card-head">
-          <span class="icon">🧪</span>
           <h3>Keasaman (pH)</h3>
           <span class="trend-badge" id="trend-ph">--</span>
         </div>
@@ -62,9 +68,8 @@
         <div class="card-foot">Target: <span id="lbl-range-ph">5.8 - 6.2</span></div>
       </div>
 
-      <div class="bubble-card sensor-card" id="box-ec">
+      <div class="panel sensor-card" id="box-ec">
         <div class="card-head">
-          <span class="icon">⚡</span>
           <h3>Kepekatan Nutrisi</h3>
           <span class="trend-badge" id="trend-ec">--</span>
         </div>
@@ -75,36 +80,33 @@
         <div class="card-foot">Target: <span id="lbl-range-ec">1000 - 1200</span> PPM</div>
       </div>
 
-      <div class="bubble-card sensor-card" id="box-suhu">
+      <div class="panel sensor-card" id="box-suhu">
         <div class="card-head">
-          <span class="icon">🌡️</span>
           <h3>Suhu Air Tandon</h3>
           <span class="trend-badge" id="trend-suhu">--</span>
         </div>
-        <div class="card-val"><span id="val-suhu">--</span> <small>°C</small></div>
+        <div class="card-val"><span id="val-suhu">--</span> <small>&deg;C</small></div>
         <div class="range-meter" aria-hidden="true">
           <div class="range-fill" id="bar-suhu"></div>
         </div>
-        <div class="card-foot">Target: <span id="lbl-range-suhu">22.0 - 28.0</span> °C</div>
+        <div class="card-foot">Target: <span id="lbl-range-suhu">22.0 - 28.0</span> &deg;C</div>
       </div>
     </section>
 
     <!-- GRAFIK CHART.JS -->
-    <section class="bubble-card chart-section">
+    <section class="panel chart-section">
       <div class="chart-header">
         <div class="chart-mode-group">
-          <button id="btn-mode-today" class="btn-mode active" type="button">📅 Hari Ini</button>
-          <button id="btn-mode-history" class="btn-mode" type="button">📊 Rata-rata/Jam</button>
+          <button id="btn-mode-today" class="btn-mode active" type="button">Hari Ini</button>
+          <button id="btn-mode-history" class="btn-mode" type="button">Rata-rata / Jam</button>
         </div>
 
-        <!-- Filter Hari -->
         <div class="date-picker-wrapper" id="wrapper-date-filter">
-          <label for="input-date-filter" class="date-label">Pilih Hari:</label>
+          <label for="input-date-filter" class="date-label">Tanggal:</label>
           <input type="date" id="input-date-filter" class="date-input">
           <button id="btn-quick-today" class="btn-quick-today" type="button" title="Kembali ke hari ini">Hari Ini</button>
         </div>
 
-        <!-- Filter Bulan -->
         <div class="date-picker-wrapper" id="wrapper-month-filter" style="display: none;">
           <label class="date-label" for="select-month">Periode:</label>
           <select id="select-month" class="date-input select-picker">
@@ -121,13 +123,12 @@
         </div>
 
         <div class="chart-btn-group">
-          <button id="btn-reset-zoom" class="btn-sm" type="button" title="Kembalikan posisi grafik">↺ Reset Zoom</button>
-          <button id="btn-download" class="btn-sm" type="button">📥 Unduh CSV</button>
-          <button id="btn-reset-cache" class="btn-sm btn-danger" type="button">🗑️ Reset Cache</button>
+          <button id="btn-reset-zoom" class="btn-sm" type="button" title="Kembalikan posisi grafik">Reset Zoom</button>
+          <button id="btn-download" class="btn-sm" type="button">Unduh CSV</button>
+          <button id="btn-reset-cache" class="btn-sm btn-danger" type="button">Reset Cache</button>
         </div>
       </div>
 
-      <!-- Baris Interaktif: Filter Garis & Ringkasan Statistik -->
       <div class="chart-toolbar">
         <div class="dataset-toggles" role="group" aria-label="Filter grafik sensor">
           <button type="button" class="ds-chip active" data-ds="0" id="toggle-ds-0">
@@ -137,13 +138,13 @@
             <span class="chip-dot ec"></span> Nutrisi (PPM)
           </button>
           <button type="button" class="ds-chip active" data-ds="2" id="toggle-ds-2">
-            <span class="chip-dot suhu"></span> Suhu (°C)
+            <span class="chip-dot suhu"></span> Suhu (&deg;C)
           </button>
         </div>
         <div class="chart-stats" id="chart-stats">
-          <span class="stat-chip">pH: <strong id="stat-ph">--</strong></span>
-          <span class="stat-chip">PPM: <strong id="stat-ec">--</strong></span>
-          <span class="stat-chip">Suhu: <strong id="stat-suhu">--</strong></span>
+          <span class="stat-chip">pH <strong id="stat-ph">--</strong></span>
+          <span class="stat-chip">PPM <strong id="stat-ec">--</strong></span>
+          <span class="stat-chip">Suhu <strong id="stat-suhu">--</strong></span>
         </div>
       </div>
 
@@ -155,23 +156,21 @@
     <!-- KONTROL MODE & POMPA RELAY -->
     <section>
       <div class="section-title">
-        <h3>⚙️ Status Pompa & Otomasi</h3>
+        <h3>Kontrol Pompa &amp; Otomasi</h3>
         <div class="mode-switch">
           <span id="txt-mode">Otomasi Dosing</span>
           <div class="switch-container admin-only locked" title="Ubah Mode Otomasi (Khusus Admin)">
             <label class="switch">
               <input type="checkbox" id="toggle-mode" checked disabled aria-label="Mode Otomasi Dosing">
-              <span class="slider round"></span>
+              <span class="slider"></span>
             </label>
           </div>
         </div>
       </div>
 
-      <div class="grid-4" style="margin-top: 14px;">
-        <!-- POMPA A -->
-        <div class="bubble-card relay-card" id="card-a">
+      <div class="grid-4" style="margin-top: 12px;">
+        <div class="panel relay-card" id="card-a">
           <div class="relay-head">
-            <span class="pump-icon">💧</span>
             <h4>Nutrisi A</h4>
             <span class="dot" id="dot-a"></span>
           </div>
@@ -182,16 +181,14 @@
             <div class="switch-container admin-only locked" title="Kontrol Pompa Nutrisi A">
               <label class="switch">
                 <input type="checkbox" id="toggle-a" disabled aria-label="Sakelar Pompa Nutrisi A">
-                <span class="slider round"></span>
+                <span class="slider"></span>
               </label>
             </div>
           </div>
         </div>
 
-        <!-- POMPA B -->
-        <div class="bubble-card relay-card" id="card-b">
+        <div class="panel relay-card" id="card-b">
           <div class="relay-head">
-            <span class="pump-icon">🌱</span>
             <h4>Nutrisi B</h4>
             <span class="dot" id="dot-b"></span>
           </div>
@@ -202,16 +199,14 @@
             <div class="switch-container admin-only locked" title="Kontrol Pompa Nutrisi B">
               <label class="switch">
                 <input type="checkbox" id="toggle-b" disabled aria-label="Sakelar Pompa Nutrisi B">
-                <span class="slider round"></span>
+                <span class="slider"></span>
               </label>
             </div>
           </div>
         </div>
 
-        <!-- POMPA PH -->
-        <div class="bubble-card relay-card" id="card-ph">
+        <div class="panel relay-card" id="card-ph">
           <div class="relay-head">
-            <span class="pump-icon">🧪</span>
             <h4>Penstabil pH</h4>
             <span class="dot" id="dot-ph"></span>
           </div>
@@ -222,16 +217,14 @@
             <div class="switch-container admin-only locked" title="Kontrol Penstabil pH">
               <label class="switch">
                 <input type="checkbox" id="toggle-ph" disabled aria-label="Sakelar Penstabil pH">
-                <span class="slider round"></span>
+                <span class="slider"></span>
               </label>
             </div>
           </div>
         </div>
 
-        <!-- POMPA SIRKULASI -->
-        <div class="bubble-card relay-card circulation-card" id="card-circ">
+        <div class="panel relay-card circulation-card" id="card-circ">
           <div class="relay-head">
-            <span class="pump-icon">🔄</span>
             <h4>Sirkulasi</h4>
             <span class="dot" id="dot-circ"></span>
           </div>
@@ -242,7 +235,7 @@
             <div class="switch-container admin-only locked" title="Kontrol Pompa Sirkulasi">
               <label class="switch">
                 <input type="checkbox" id="toggle-circ" disabled aria-label="Sakelar Pompa Sirkulasi">
-                <span class="slider round"></span>
+                <span class="slider"></span>
               </label>
             </div>
           </div>
@@ -251,8 +244,8 @@
     </section>
 
     <!-- PENGATURAN TARGET (ADMIN ONLY) -->
-    <section class="bubble-card admin-only locked target-config-section">
-      <h3>🎯 Konfigurasi Batas Target Nutrisi Pakcoy</h3>
+    <section class="panel admin-only locked target-config-section">
+      <h3>Batas Target Nutrisi Pakcoy</h3>
       <div class="inputs-grid">
         <div class="input-group">
           <label for="in-min-ec">Target PPM (Min / Max)</label>
@@ -273,7 +266,7 @@
         </div>
 
         <div class="input-group">
-          <label for="in-min-suhu">Target Suhu °C (Min / Max)</label>
+          <label for="in-min-suhu">Target Suhu &deg;C (Min / Max)</label>
           <div class="row-inputs">
             <input type="number" step="0.5" id="in-min-suhu" value="22.0" aria-label="Minimum Suhu">
             <input type="number" step="0.5" id="in-max-suhu" value="28.0" aria-label="Maksimum Suhu">
@@ -284,14 +277,14 @@
     </section>
   </div>
 
-  <!-- MODAL LOGIN ADMIN (Native Dialog) -->
+  <!-- MODAL LOGIN ADMIN -->
   <dialog class="native-dialog" id="modal-login" closedby="any" aria-labelledby="modal-login-title">
-    <div class="dialog-card bubble-card">
-      <h1 id="modal-login-title">🔐 Autentikasi Hak Akses Admin</h1>
+    <div class="dialog-card panel">
+      <h1 id="modal-login-title">Autentikasi Admin</h1>
       <p>Masukkan kata sandi untuk mengubah mode otomasi, sakelar pompa, dan target nutrisi.</p>
       <div class="password-field">
-        <input type="password" id="login-pass" placeholder="Kata Sandi Admin" autocomplete="current-password" autofocus>
-        <button type="button" id="btn-toggle-pass" class="btn-eye" aria-label="Tampilkan kata sandi" title="Tampilkan/Sembunyikan">👁️</button>
+        <input type="password" id="login-pass" placeholder="Kata sandi admin" autocomplete="current-password" autofocus>
+        <button type="button" id="btn-toggle-pass" class="btn-eye" aria-label="Tampilkan kata sandi" title="Tampilkan/Sembunyikan">Lihat</button>
       </div>
       <div id="login-error" class="error-msg" role="alert">Kata sandi salah!</div>
       <div class="modal-actions">
@@ -301,9 +294,9 @@
     </div>
   </dialog>
 
-  <!-- MODAL KONFIRMASI (Native Dialog, pengganti confirm()) -->
+  <!-- MODAL KONFIRMASI -->
   <dialog class="native-dialog" id="modal-confirm" closedby="any" aria-labelledby="modal-confirm-title">
-    <div class="dialog-card bubble-card">
+    <div class="dialog-card panel">
       <h1 id="modal-confirm-title">Konfirmasi</h1>
       <p id="modal-confirm-desc"></p>
       <form method="dialog" class="modal-actions">
