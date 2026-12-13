@@ -230,9 +230,6 @@ body {
 #box-ec { border-left-color: var(--accent-green); }
 #box-suhu { border-left-color: var(--accent-amber); }
 
-.sensor-card.status-warn { background: linear-gradient(180deg, var(--surface) 0%, rgba(245, 158, 11, 0.05) 100%); }
-.sensor-card.status-danger { background: linear-gradient(180deg, var(--surface) 0%, rgba(239, 68, 68, 0.06) 100%); }
-
 .card-head {
   display: flex;
   align-items: center;

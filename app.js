@@ -5,7 +5,7 @@
   // 1. KONFIGURASI WEB APP GOOGLE APPS SCRIPT & KEAMANAN AUTH
   // ==============================================================
   const GAS_URL = "https://script.google.com/macros/s/AKfycbycOnRCQqVl65n79biPf16Q5UyLYrsL3NA8q0HJ1id08539OoLeZnmuwW8EGrXqgjQz/exec";
-  const AUTH_SALT = "Hidroponik Monitoring";
+  const AUTH_SALT = "hydro-pakcoy-v2:";
   const ADMIN_PASSWORD_HASH = "61bd74ec390c6f7d85320d99986d064b76148f564fb66bef9b1e106506a9d7e5";
   const MAX_LOGIN_ATTEMPTS = 5;
   const LOCKOUT_MS = 30000;
@@ -1034,6 +1034,8 @@
         }
 
         setSyncState('ok', timeFormatter.format(new Date()));
+      } else {
+        setSyncState('error', 'Data kosong');
       }
     } catch (err) {
       clearTimeout(timeoutId);
